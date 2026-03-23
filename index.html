@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snake for macOS</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --grid: #1f2937;
+      --snake: #22c55e;
+      --snake-head: #16a34a;
+      --food: #ef4444;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      background: radial-gradient(circle at top, #1e293b 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+
+    .container {
+      width: min(94vw, 640px);
+      background: linear-gradient(180deg, #111827 0%, #0b1220 100%);
+      border: 1px solid #334155;
+      border-radius: 16px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+      padding: 18px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+
+    .stats {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      background: #0b1324;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 6px 10px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .badge strong {
+      color: var(--text);
+      margin-left: 6px;
+    }
+
+    canvas {
+      width: 100%;
+      background:
+        linear-gradient(var(--grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+        #0a1020;
+      background-size: 20px 20px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      image-rendering: pixelated;
+      display: block;
+    }
+
+    .controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .btns {
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      border: 1px solid #334155;
+      background: #0b1324;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.15s ease;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(2, 6, 23, 0.5);
+      backdrop-filter: blur(2px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .overlay.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .card {
+      width: min(90vw, 360px);
+      background: #0b1324;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .card h2 {
+      margin: 0 0 8px;
+    }
+
+    .card p {
+      margin: 0 0 14px;
+      color: var(--muted);
+    }
+
+    @media (max-width: 480px) {
+      .badge {
+        font-size: 0.82rem;
+      }
+
+      .controls {
+        font-size: 0.82rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <div class="topbar">
+      <div class="title">貪食蛇 (macOS 版)</div>
+      <div class="stats">
+        <div class="badge">分數<strong id="score">0</strong></div>
+        <div class="badge">最高分<strong id="high-score">0</strong></div>
+        <div class="badge">速度<strong id="speed">8</strong></div>
+      </div>
+    </div>
+
+    <canvas id="game" width="400" height="400" aria-label="snake game"></canvas>
+
+    <div class="controls">
+      <div>方向鍵 / WASD 移動，空白鍵暫停</div>
+      <div class="btns">
+        <button id="pause-btn" type="button">暫停</button>
+        <button id="restart-btn" type="button">重新開始</button>
+      </div>
+    </div>
+  </main>
+
+  <div id="game-over" class="overlay" role="dialog" aria-modal="true">
+    <div class="card">
+      <h2>遊戲結束</h2>
+      <p id="final-score">你的分數：0</p>
+      <button id="play-again" type="button">再玩一次</button>
+    </div>
+  </div>
+
+  <script>
+    const GRID_SIZE = 20;
+    const CELL_SIZE = 20;
+    const BASE_SPEED = 8;
+    const MAX_SPEED = 16;
+
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const scoreEl = document.getElementById("score");
+    const highScoreEl = document.getElementById("high-score");
+    const speedEl = document.getElementById("speed");
+    const overlayEl = document.getElementById("game-over");
+    const finalScoreEl = document.getElementById("final-score");
+
+    const pauseBtn = document.getElementById("pause-btn");
+    const restartBtn = document.getElementById("restart-btn");
+    const playAgainBtn = document.getElementById("play-again");
+
+    const KEY_TO_DIRECTION = {
+      ArrowUp: { x: 0, y: -1 },
+      ArrowDown: { x: 0, y: 1 },
+      ArrowLeft: { x: -1, y: 0 },
+      ArrowRight: { x: 1, y: 0 },
+      w: { x: 0, y: -1 },
+      s: { x: 0, y: 1 },
+      a: { x: -1, y: 0 },
+      d: { x: 1, y: 0 }
+    };
+
+    const highScoreKey = "snake_high_score";
+
+    let snake = [];
+    let direction = { x: 1, y: 0 };
+    let nextDirection = { x: 1, y: 0 };
+    let food = { x: 10, y: 10 };
+    let score = 0;
+    let highScore = Number(localStorage.getItem(highScoreKey) || 0);
+    let speed = BASE_SPEED;
+    let isGameOver = false;
+    let isPaused = false;
+    let lastFrameTime = 0;
+
+    highScoreEl.textContent = String(highScore);
+
+    function initGame() {
+      snake = [
+        { x: 5, y: 10 },
+        { x: 4, y: 10 },
+        { x: 3, y: 10 }
+      ];
+      direction = { x: 1, y: 0 };
+      nextDirection = { x: 1, y: 0 };
+      score = 0;
+      speed = BASE_SPEED;
+      isGameOver = false;
+      isPaused = false;
+      lastFrameTime = 0;
+      placeFood();
+      updatePanel();
+      overlayEl.classList.remove("show");
+      pauseBtn.textContent = "暫停";
+      requestAnimationFrame(gameLoop);
+    }
+
+    function placeFood() {
+      let nextFood;
+      do {
+        nextFood = {
+          x: Math.floor(Math.random() * GRID_SIZE),
+          y: Math.floor(Math.random() * GRID_SIZE)
+        };
+      } while (snake.some((part) => part.x === nextFood.x && part.y === nextFood.y));
+      food = nextFood;
+    }
+
+    function updatePanel() {
+      scoreEl.textContent = String(score);
+      highScoreEl.textContent = String(highScore);
+      speedEl.textContent = String(speed);
+    }
+
+    function drawRect(x, y, color, radius = 4) {
+      const px = x * CELL_SIZE;
+      const py = y * CELL_SIZE;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, radius);
+      ctx.fill();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawRect(food.x, food.y, "#ef4444", 6);
+
+      snake.forEach((part, index) => {
+        const isHead = index === 0;
+        drawRect(part.x, part.y, isHead ? "#16a34a" : "#22c55e", isHead ? 6 : 4);
+      });
+    }
+
+    function step() {
+      direction = nextDirection;
+      const newHead = {
+        x: snake[0].x + direction.x,
+        y: snake[0].y + direction.y
+      };
+
+      const hitWall =
+        newHead.x < 0 ||
+        newHead.y < 0 ||
+        newHead.x >= GRID_SIZE ||
+        newHead.y >= GRID_SIZE;
+
+      const hitSelf = snake.some((part) => part.x === newHead.x && part.y === newHead.y);
+
+      if (hitWall || hitSelf) {
+        endGame();
+        return;
+      }
+
+      snake.unshift(newHead);
+
+      const ateFood = newHead.x === food.x && newHead.y === food.y;
+      if (ateFood) {
+        score += 1;
+        speed = Math.min(MAX_SPEED, BASE_SPEED + Math.floor(score / 3));
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem(highScoreKey, String(highScore));
+        }
+        placeFood();
+      } else {
+        snake.pop();
+      }
+
+      updatePanel();
+    }
+
+    function endGame() {
+      isGameOver = true;
+      finalScoreEl.textContent = `你的分數：${score}`;
+      overlayEl.classList.add("show");
+    }
+
+    function gameLoop(timestamp) {
+      if (isGameOver) {
+        render();
+        return;
+      }
+
+      if (!isPaused) {
+        const frameInterval = 1000 / speed;
+        if (timestamp - lastFrameTime >= frameInterval) {
+          step();
+          lastFrameTime = timestamp;
+        }
+      }
+
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function setDirection(newDir) {
+      const isReverse =
+        newDir.x === -direction.x && newDir.y === -direction.y;
+
+      if (!isReverse) {
+        nextDirection = newDir;
+      }
+    }
+
+    document.addEventListener("keydown", (event) => {
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+
+      if (key === " ") {
+        event.preventDefault();
+        if (!isGameOver) {
+          isPaused = !isPaused;
+          pauseBtn.textContent = isPaused ? "繼續" : "暫停";
+        }
+        return;
+      }
+
+      const newDir = KEY_TO_DIRECTION[key];
+      if (newDir) {
+        event.preventDefault();
+        setDirection(newDir);
+      }
+    });
+
+    pauseBtn.addEventListener("click", () => {
+      if (isGameOver) return;
+      isPaused = !isPaused;
+      pauseBtn.textContent = isPaused ? "繼續" : "暫停";
+    });
+
+    restartBtn.addEventListener("click", initGame);
+    playAgainBtn.addEventListener("click", initGame);
+
+    initGame();
+  </script>
+</body>
+</html>
