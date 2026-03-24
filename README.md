@@ -2,6 +2,10 @@
 
 這是一個免安裝套件的貪食蛇遊戲，使用 `HTML + JavaScript` 撰寫。
 
+## 遊戲截圖
+
+![貪食蛇遊戲畫面](assets/snake-screenshot.png)
+
 ## 執行方式（mac）
 
 1. 直接雙擊 `index.html`（會用預設瀏覽器開啟）
